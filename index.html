@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>야근 탈출 디펜스</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <style>
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #101418;
+      font-family: Arial, "Malgun Gothic", sans-serif;
+    }
+
+    #game {
+      width: 100%;
+      height: 100%;
+    }
+
+    canvas {
+      display: block;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+
+  <script>
+    const GAME_WIDTH = 960;
+    const GAME_HEIGHT = 540;
+    const SURVIVE_SECONDS = 90;
+
+    const state = {
+      bestScore: Number(localStorage.getItem("overtimeEscapeBest") || 0)
+    };
+
+    class BootScene extends Phaser.Scene {
+      constructor() {
+        super("BootScene");
+      }
+
+      preload() {
+        this.createTextures();
+      }
+
+      create() {
+        this.scene.start("MenuScene");
+      }
+
+      createTextures() {
+        const g = this.add.graphics();
+
+        g.clear();
+        g.fillStyle(0x2f80ed, 1);
+        g.fillRoundedRect(4, 4, 40, 40, 8);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(24, 16, 7);
+        g.fillRoundedRect(14, 24, 20, 14, 4);
+        g.generateTexture("player", 48, 48);
+
+        g.clear();
+        g.fillStyle(0xd94f45, 1);
+        g.fillRoundedRect(5, 7, 38, 34, 6);
+        g.fillStyle(0xffd6bd, 1);
+        g.fillCircle(24, 13, 7);
+        g.fillStyle(0x3f1d1d, 1);
+        g.fillRect(16, 23, 16, 4);
+        g.generateTexture("boss", 48, 48);
+
+        g.clear();
+        g.fillStyle(0x7b3fc7, 1);
+        g.fillCircle(24, 25, 18);
+        g.fillStyle(0xe7d6ff, 1);
+        g.fillCircle(18, 20, 4);
+        g.fillStyle(0x1d1627, 1);
+        g.fillRect(23, 18, 10, 5);
+        g.lineStyle(3, 0xffc857, 1);
+        g.beginPath();
+        g.moveTo(30, 10);
+        g.lineTo(36, 3);
+        g.strokePath();
+        g.generateTexture("bomb", 48, 48);
+
+        g.clear();
+        g.fillStyle(0x5ac878, 1);
+        g.fillCircle(12, 12, 10);
+        g.fillStyle(0xffffff, 1);
+        g.fillRect(10, 6, 4, 12);
+        g.fillRect(6, 10, 12, 4);
+        g.generateTexture("heal", 24, 24);
+
+        g.clear();
+        g.fillStyle(0xffc857, 1);
+        g.beginPath();
+        for (let i = 0; i < 10; i += 1) {
+          const radius = i % 2 === 0 ? 11 : 5;
+          const angle = Phaser.Math.DegToRad(i * 36 - 90);
+          const x = 12 + Math.cos(angle) * radius;
+          const y = 12 + Math.sin(angle) * radius;
+          if (i === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.closePath();
+        g.fillPath();
+        g.generateTexture("bonus", 24, 24);
+
+        g.clear();
+        g.fillStyle(0xf4d35e, 1);
+        g.fillCircle(8, 8, 8);
+        g.fillStyle(0x6b3f00, 1);
+        g.fillCircle(8, 8, 3);
+        g.generateTexture("coffee", 16, 16);
+
+        g.destroy();
+      }
+    }
+
+    class MenuScene extends Phaser.Scene {
+      constructor() {
+        super("MenuScene");
+      }
+
+      create() {
+        drawOfficeBackground(this);
+        this.add.text(GAME_WIDTH / 2, 120, "야근 탈출 디펜스", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "52px",
+          color: "#ffffff",
+          fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, 205, "상사와 야근 폭탄을 피하며 90초를 버티세요", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "22px",
+          color: "#d9e2ec"
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, 260, "이동: WASD / 방향키    공격: 마우스 클릭 / 스페이스바", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "20px",
+          color: "#a7c7e7"
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, 330, "시작", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "28px",
+          color: "#101418",
+          backgroundColor: "#f4d35e",
+          padding: { x: 34, y: 14 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+          .on("pointerdown", () => this.scene.start("GameScene"));
+
+        this.add.text(GAME_WIDTH / 2, 420, `최고 점수: ${state.bestScore}`, {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "18px",
+          color: "#ffffff"
+        }).setOrigin(0.5);
+      }
+    }
+
+    class GameScene extends Phaser.Scene {
+      constructor() {
+        super("GameScene");
+      }
+
+      create() {
+        this.score = 0;
+        this.hp = 100;
+        this.startedAt = this.time.now;
+        this.lastShot = 0;
+        this.lastContactDamage = 0;
+        this.isFinished = false;
+
+        drawOfficeBackground(this);
+
+        this.player = this.physics.add.sprite(GAME_WIDTH / 2, GAME_HEIGHT / 2, "player");
+        this.player.setCollideWorldBounds(true);
+        this.player.body.setCircle(18, 6, 6);
+
+        this.enemies = this.physics.add.group();
+        this.bullets = this.physics.add.group({ maxSize: 40 });
+        this.items = this.physics.add.group();
+        this.warningRings = this.add.group();
+
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.keys = this.input.keyboard.addKeys("W,A,S,D,SPACE");
+
+        this.hpText = hudText(this, 20, 16, "");
+        this.scoreText = hudText(this, 220, 16, "");
+        this.timeText = hudText(this, 420, 16, "");
+        this.bestText = hudText(this, 650, 16, `최고 점수: ${state.bestScore}`);
+
+        this.physics.add.overlap(this.bullets, this.enemies, this.hitEnemy, null, this);
+        this.physics.add.overlap(this.player, this.enemies, this.touchEnemy, null, this);
+        this.physics.add.overlap(this.player, this.items, this.collectItem, null, this);
+
+        this.time.addEvent({ delay: 850, loop: true, callback: this.spawnEnemy, callbackScope: this });
+        this.time.addEvent({ delay: 5500, loop: true, callback: this.spawnItem, callbackScope: this });
+
+        this.input.on("pointerdown", (pointer) => this.shoot(pointer.worldX, pointer.worldY));
+        this.updateHud();
+      }
+
+      update(time, delta) {
+        if (this.isFinished) return;
+
+        const velocity = new Phaser.Math.Vector2(0, 0);
+        if (this.cursors.left.isDown || this.keys.A.isDown) velocity.x -= 1;
+        if (this.cursors.right.isDown || this.keys.D.isDown) velocity.x += 1;
+        if (this.cursors.up.isDown || this.keys.W.isDown) velocity.y -= 1;
+        if (this.cursors.down.isDown || this.keys.S.isDown) velocity.y += 1;
+        velocity.normalize().scale(250);
+        this.player.setVelocity(velocity.x, velocity.y);
+
+        if (Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
+          const pointer = this.input.activePointer;
+          this.shoot(pointer.worldX || this.player.x + 1, pointer.worldY || this.player.y);
+        }
+
+        this.enemies.children.iterate((enemy) => {
+          if (!enemy || !enemy.active) return;
+          if (enemy.getData("exploding")) return;
+
+          this.physics.moveToObject(enemy, this.player, enemy.getData("speed"));
+
+          if (enemy.getData("type") === "bomb") {
+            const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y);
+            if (distance <= 72) this.armBomb(enemy);
+          }
+        });
+
+        this.bullets.children.iterate((bullet) => {
+          if (!bullet || !bullet.active) return;
+          if (bullet.x < -30 || bullet.x > GAME_WIDTH + 30 || bullet.y < -30 || bullet.y > GAME_HEIGHT + 30) {
+            bullet.disableBody(true, true);
+          }
+        });
+
+        const elapsed = Math.floor((time - this.startedAt) / 1000);
+        if (elapsed >= SURVIVE_SECONDS) this.finish(true);
+        this.updateHud();
+      }
+
+      shoot(targetX, targetY) {
+        if (this.time.now - this.lastShot < 220 || this.isFinished) return;
+        this.lastShot = this.time.now;
+
+        const bullet = this.bullets.get(this.player.x, this.player.y, "coffee");
+        if (!bullet) return;
+
+        bullet.enableBody(true, this.player.x, this.player.y, true, true);
+        bullet.body.setCircle(8);
+
+        const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, targetX, targetY);
+        this.physics.velocityFromRotation(angle, 520, bullet.body.velocity);
+      }
+
+      spawnEnemy() {
+        if (this.isFinished) return;
+
+        const elapsed = (this.time.now - this.startedAt) / 1000;
+        const edge = Phaser.Math.Between(0, 3);
+        const pos = [
+          { x: Phaser.Math.Between(0, GAME_WIDTH), y: -30 },
+          { x: GAME_WIDTH + 30, y: Phaser.Math.Between(0, GAME_HEIGHT) },
+          { x: Phaser.Math.Between(0, GAME_WIDTH), y: GAME_HEIGHT + 30 },
+          { x: -30, y: Phaser.Math.Between(0, GAME_HEIGHT) }
+        ][edge];
+
+        const isBomb = Math.random() < Math.min(0.18 + elapsed / 300, 0.34);
+        const enemy = this.enemies.create(pos.x, pos.y, isBomb ? "bomb" : "boss");
+        enemy.setData("type", isBomb ? "bomb" : "boss");
+        enemy.setData("hp", isBomb ? 1 : 2);
+        enemy.setData("speed", isBomb ? Phaser.Math.Between(55, 95) : Phaser.Math.Between(85, 140) + elapsed * 0.45);
+        enemy.setData("score", isBomb ? 35 : 20);
+        enemy.body.setCircle(18, 6, 6);
+
+        const label = this.add.text(enemy.x, enemy.y - 34, isBomb ? "야근" : "상사", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "14px",
+          color: "#ffffff",
+          backgroundColor: isBomb ? "#5a2ca0" : "#a8332c",
+          padding: { x: 4, y: 2 }
+        }).setOrigin(0.5);
+        enemy.setData("label", label);
+      }
+
+      spawnItem() {
+        if (this.isFinished) return;
+        const type = Math.random() < 0.65 ? "heal" : "bonus";
+        const item = this.items.create(
+          Phaser.Math.Between(55, GAME_WIDTH - 55),
+          Phaser.Math.Between(75, GAME_HEIGHT - 55),
+          type
+        );
+        item.setData("type", type);
+        item.body.setCircle(12);
+        this.tweens.add({
+          targets: item,
+          y: item.y - 8,
+          duration: 700,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut"
+        });
+      }
+
+      hitEnemy(bullet, enemy) {
+        bullet.disableBody(true, true);
+        enemy.setData("hp", enemy.getData("hp") - 1);
+        enemy.setTint(0xffffff);
+        this.time.delayedCall(70, () => enemy.clearTint());
+
+        if (enemy.getData("hp") <= 0) {
+          this.score += enemy.getData("score");
+          this.destroyEnemy(enemy);
+        }
+      }
+
+      touchEnemy(player, enemy) {
+        if (enemy.getData("type") === "bomb") return;
+        if (this.time.now - this.lastContactDamage < 700) return;
+
+        this.lastContactDamage = this.time.now;
+        this.damagePlayer(12);
+      }
+
+      armBomb(enemy) {
+        enemy.setData("exploding", true);
+        enemy.setVelocity(0, 0);
+        enemy.setTint(0xff70d4);
+
+        const ring = this.add.circle(enemy.x, enemy.y, 22, 0x9f6cff, 0.2);
+        ring.setStrokeStyle(3, 0xff70d4, 0.9);
+        this.warningRings.add(ring);
+
+        this.tweens.add({
+          targets: ring,
+          radius: 105,
+          alpha: 0.05,
+          duration: 700,
+          ease: "Quad.easeOut"
+        });
+
+        this.time.delayedCall(700, () => {
+          if (!enemy.active) {
+            ring.destroy();
+            return;
+          }
+
+          const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y);
+          if (distance <= 105) this.damagePlayer(26);
+          this.cameras.main.shake(140, 0.01);
+          ring.destroy();
+          this.destroyEnemy(enemy, false);
+        });
+      }
+
+      collectItem(player, item) {
+        if (item.getData("type") === "heal") {
+          this.hp = Math.min(100, this.hp + 20);
+        } else {
+          this.score += 50;
+        }
+        item.destroy();
+      }
+
+      damagePlayer(amount) {
+        this.hp = Math.max(0, this.hp - amount);
+        this.player.setTint(0xff6b6b);
+        this.time.delayedCall(90, () => this.player.clearTint());
+
+        if (this.hp <= 0) this.finish(false);
+      }
+
+      destroyEnemy(enemy, giveScore = false) {
+        const label = enemy.getData("label");
+        if (label) label.destroy();
+        if (giveScore) this.score += enemy.getData("score");
+        enemy.destroy();
+      }
+
+      updateHud() {
+        const elapsed = Math.floor((this.time.now - this.startedAt) / 1000);
+        const remain = Math.max(0, SURVIVE_SECONDS - elapsed);
+        this.hpText.setText(`체력: ${this.hp}`);
+        this.scoreText.setText(`점수: ${this.score}`);
+        this.timeText.setText(`남은 시간: ${remain}`);
+
+        this.enemies.children.iterate((enemy) => {
+          if (!enemy || !enemy.active) return;
+          const label = enemy.getData("label");
+          if (label) label.setPosition(enemy.x, enemy.y - 34);
+        });
+      }
+
+      finish(won) {
+        if (this.isFinished) return;
+        this.isFinished = true;
+
+        state.bestScore = Math.max(state.bestScore, this.score);
+        localStorage.setItem("overtimeEscapeBest", String(state.bestScore));
+
+        this.physics.pause();
+        this.scene.start("ResultScene", { won, score: this.score });
+      }
+    }
+
+    class ResultScene extends Phaser.Scene {
+      constructor() {
+        super("ResultScene");
+      }
+
+      create(data) {
+        drawOfficeBackground(this);
+
+        this.add.text(GAME_WIDTH / 2, 150, data.won ? "퇴근 성공!" : "번아웃...", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "52px",
+          color: "#ffffff",
+          fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, 225, `점수: ${data.score}    최고 점수: ${state.bestScore}`, {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "24px",
+          color: "#d9e2ec"
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, 320, "다시 시작", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "28px",
+          color: "#101418",
+          backgroundColor: "#5ac878",
+          padding: { x: 30, y: 14 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+          .on("pointerdown", () => this.scene.start("GameScene"));
+
+        this.add.text(GAME_WIDTH / 2, 390, "메뉴로", {
+          fontFamily: "Arial, Malgun Gothic",
+          fontSize: "20px",
+          color: "#ffffff",
+          backgroundColor: "#2f80ed",
+          padding: { x: 24, y: 10 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true })
+          .on("pointerdown", () => this.scene.start("MenuScene"));
+      }
+    }
+
+    function hudText(scene, x, y, text) {
+      return scene.add.text(x, y, text, {
+        fontFamily: "Arial, Malgun Gothic",
+        fontSize: "20px",
+        color: "#ffffff",
+        backgroundColor: "rgba(16,20,24,0.72)",
+        padding: { x: 10, y: 6 }
+      });
+    }
+
+    function drawOfficeBackground(scene) {
+      scene.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x18212a);
+      const g = scene.add.graphics();
+      g.lineStyle(1, 0x2c3e50, 0.65);
+      for (let x = 0; x <= GAME_WIDTH; x += 48) {
+        g.lineBetween(x, 0, x, GAME_HEIGHT);
+      }
+      for (let y = 60; y <= GAME_HEIGHT; y += 48) {
+        g.lineBetween(0, y, GAME_WIDTH, y);
+      }
+
+      g.fillStyle(0x263442, 1);
+      for (let x = 72; x < GAME_WIDTH; x += 180) {
+        for (let y = 118; y < GAME_HEIGHT; y += 130) {
+          g.fillRoundedRect(x, y, 92, 50, 4);
+          g.fillStyle(0x44586a, 1);
+          g.fillRect(x + 12, y + 10, 68, 8);
+          g.fillStyle(0x263442, 1);
+        }
+      }
+    }
+
+    const config = {
+      type: Phaser.AUTO,
+      parent: "game",
+      width: GAME_WIDTH,
+      height: GAME_HEIGHT,
+      backgroundColor: "#101418",
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+      },
+      physics: {
+        default: "arcade",
+        arcade: {
+          debug: false
+        }
+      },
+      scene: [BootScene, MenuScene, GameScene, ResultScene]
+    };
+
+    new Phaser.Game(config);
+  </script>
+</body>
+</html>
